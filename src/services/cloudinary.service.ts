@@ -1,3 +1,4 @@
+import { Media, storeMedia } from "./media.service";
 import { v2 as cloudinary, UploadApiResponse } from "cloudinary";
 import { env } from "../config/env";
 import { CustomError } from "../errors/customError.error";
@@ -28,10 +29,15 @@ export function uploadBuffer(
   buffer: Buffer,
   folder = DEFAULT_FOLDER,
 ): Promise<{ url: string; publicId: string }> {
+  if (!isCloudinaryConfigured()) return storeMedia(buffer);
   ensureConfig();
   return new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
-      { folder, resource_type: "image", transformation: [{ quality: "auto", fetch_format: "auto" }] },
+      {
+        folder,
+        resource_type: "image",
+        transformation: [{ quality: "auto", fetch_format: "auto" }],
+      },
       (error, result?: UploadApiResponse) => {
         if (error || !result) return reject(error || new Error("Cloudinary sin respuesta"));
         resolve({ url: result.secure_url, publicId: result.public_id });
@@ -56,6 +62,10 @@ export async function uploadImage(
 }
 
 export async function deleteImage(publicId: string): Promise<void> {
+  if (publicId.startsWith("mongo:")) {
+    await Media.findByIdAndDelete(publicId.slice(6));
+    return;
+  }
   ensureConfig();
   await cloudinary.uploader.destroy(publicId);
 }

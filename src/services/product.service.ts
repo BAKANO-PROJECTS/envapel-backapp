@@ -3,7 +3,7 @@ import { isConnected } from "../config/mongo";
 import { CustomError } from "../errors/customError.error";
 import { Product, IProduct, SACK_KINDS, SackKind } from "../models/product.model";
 import { slugify } from "../utils/slugify";
-import { deleteImage, isCloudinaryConfigured, uploadBuffer } from "./cloudinary.service";
+import { deleteImage, uploadBuffer } from "./cloudinary.service";
 
 const FOLDER = "envapel/productos";
 
@@ -108,7 +108,7 @@ export async function update(id: string, body: any) {
 export async function remove(id: string) {
   requireDb();
   const product = await findByIdOrFail(id);
-  if (product.image?.publicId && isCloudinaryConfigured()) {
+  if (product.image?.publicId) {
     // Si Cloudinary falla no se bloquea el borrado: queda una imagen huérfana, no un producto fantasma.
     await deleteImage(product.image.publicId).catch(() => undefined);
   }
@@ -135,6 +135,6 @@ export async function clearImage(id: string) {
   const previous = product.image?.publicId;
   product.image = { url: "", publicId: "" };
   await product.save();
-  if (previous && isCloudinaryConfigured()) await deleteImage(previous).catch(() => undefined);
+  if (previous) await deleteImage(previous).catch(() => undefined);
   return product;
 }

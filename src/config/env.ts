@@ -27,6 +27,12 @@ function list(key: string): string[] {
 export const env = {
   PORT: Number(optional("PORT", "8100")),
   NODE_ENV: optional("NODE_ENV", "development"),
+  MEDIA_ORIGIN: optional(
+    "MEDIA_ORIGIN",
+    process.env.VERCEL
+      ? "https://envapel-backapp.vercel.app"
+      : "http://localhost:" + optional("PORT", "8100"),
+  ),
   IS_VERCEL: Boolean(process.env.VERCEL),
   DB_URI: required("DB_URI"),
   JWT_SECRET: required("JWT_SECRET"),
