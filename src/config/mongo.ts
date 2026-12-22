@@ -1,45 +1,51 @@
 import mongoose from "mongoose";
 import { env } from "./env";
 
-/**
- * Conexión a Mongo pensada para serverless.
- *
- * Se guarda la *promesa* de conexión a nivel de módulo: las invocaciones que
- * reusan la instancia esperan la misma promesa en vez de abrir otra conexión
- * (Atlas tiene un tope) y ninguna consulta corre antes de tiempo.
- *
- * Una conexión fallida no se cachea: si se guardara, la instancia quedaría
- * inservible hasta que Vercel la recicle.
- */
+let pending: Promise<boolean> | null = null;
+let verifiedUntil = 0;
+let closed = false;
 
-let promesa: Promise<typeof mongoose> | null = null;
+mongoose.connection.on("disconnected", () => {
+  verifiedUntil = 0;
+});
+mongoose.connection.on("close", () => {
+  closed = true;
+  verifiedUntil = 0;
+});
 
-/** 1 = conectado. */
 export function isConnected(): boolean {
-  return mongoose.connection.readyState === 1;
+  return mongoose.connection.readyState === 1 || Date.now() < verifiedUntil;
+}
+
+async function connectOrVerify(): Promise<boolean> {
+  try {
+    const db = mongoose.connection.db;
+    if (db && !closed) {
+      // Al reactivarse una función, los latidos de Mongoose pueden estar vencidos.
+      // Verificar el cliente existente evita crear otro pool por cada reactivación.
+      await db.command({ ping: 1 });
+      verifiedUntil = Date.now() + 5000;
+    } else {
+      await mongoose.connect(env.DB_URI, {
+        serverSelectionTimeoutMS: 8000,
+        bufferCommands: false,
+      });
+      closed = false;
+    }
+    return isConnected();
+  } catch (error) {
+    verifiedUntil = 0;
+    console.error("No se pudo verificar la conexión a MongoDB", (error as Error).name);
+    if (!env.IS_VERCEL) process.exit(1);
+    return false;
+  }
 }
 
 export async function dbConnect(): Promise<boolean> {
   if (isConnected()) return true;
-
-  if (!promesa) {
-    promesa = mongoose.connect(env.DB_URI, {
-      // Fallar rápido y reintentar es mejor que dejar la petición colgada.
-      serverSelectionTimeoutMS: 8000,
-      // Sin buffer, una consulta lanzada antes de tiempo falla en vez de
-      // quedarse esperando en silencio.
-      bufferCommands: false,
-    });
-  }
-
-  try {
-    await promesa;
-    console.log("Connected to MongoDB");
-    return true;
-  } catch (error) {
-    promesa = null;
-    console.error("MongoDB connection error:", error);
-    if (!env.IS_VERCEL) process.exit(1);
-    return false;
-  }
+  // Las solicitudes simultáneas comparten únicamente la operación en curso.
+  pending ??= connectOrVerify().finally(() => {
+    pending = null;
+  });
+  return pending;
 }
